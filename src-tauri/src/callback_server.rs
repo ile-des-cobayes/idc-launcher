@@ -9,6 +9,8 @@ pub struct CallbackServer {
     // l'échange code -> token -> profil se fait maintenant ici, une seule fois.
     user_result: Arc<Mutex<Option<Result<DiscordUser, String>>>>,
     server: Arc<Mutex<Option<Arc<Server>>>>,
+    // Si true, le refresh token sera stocké dans le keychain après l'auth
+    remember_me: Arc<Mutex<bool>>,
 }
 
 impl CallbackServer {
@@ -16,18 +18,23 @@ impl CallbackServer {
         Self {
             user_result: Arc::new(Mutex::new(None)),
             server: Arc::new(Mutex::new(None)),
+            remember_me: Arc::new(Mutex::new(true)),
         }
     }
 
     /// `discord_auth` est partagé pour pouvoir échanger le code reçu sur le
     /// callback avant même de répondre au navigateur (on peut ainsi afficher
     /// le pseudo et l'avatar directement sur la page de confirmation).
-    pub async fn start(&self, discord_auth: Arc<DiscordAuth>) -> Result<String, String> {
+    /// `remember_me` détermine si le refresh token est stocké pour les
+    /// prochaines sessions ("rester connecté").
+    pub async fn start(&self, discord_auth: Arc<DiscordAuth>, remember_me: bool) -> Result<String, String> {
         // Ferme proprement un éventuel serveur précédent encore en attente
         // (sinon le port reste occupé et le prochain bind échoue).
         self.stop().await;
 
+        *self.remember_me.lock().await = remember_me;
         let user_result = self.user_result.clone();
+        let remember_me_flag = self.remember_me.clone();
 
         let port = 27849;
         let bind_address = format!("127.0.0.1:{}", port);
@@ -58,8 +65,9 @@ impl CallbackServer {
                     let outcome: Result<DiscordUser, String> = if let Some(code) = params.get("code") {
                         let discord_auth = discord_auth.clone();
                         let code = code.clone();
+                        let remember_me = *remember_me_flag.blocking_lock();
                         rt_handle.block_on(async move {
-                            let (access_token, _refresh_token) = discord_auth.exchange_code(&code).await?;
+                            let (access_token, _refresh_token) = discord_auth.exchange_code(&code, remember_me).await?;
                             let user_info = discord_auth.get_user_info(&access_token).await?;
                             // Défaut prudent : si la vérification échoue (souci
                             // réseau côté Discord), on considère l'utilisateur

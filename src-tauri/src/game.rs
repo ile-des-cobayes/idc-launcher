@@ -64,6 +64,14 @@ struct AvailableProfile {
 /// - macOS   : `~/Library/Application Support/idc-launcher` (à côté de `.../minecraft`)
 /// - Linux   : `~/idc-launcher`               (à côté de `~/.minecraft`)
 fn dossier_jeu() -> Result<PathBuf, String> {
+    // Si l'utilisateur a configuré un dossier personnalisé dans les settings, on l'utilise
+    let settings = crate::settings::LauncherSettings::load();
+    if let Some(ref dir) = settings.game_dir {
+        if !dir.is_empty() {
+            return Ok(PathBuf::from(dir));
+        }
+    }
+
     #[cfg(target_os = "linux")]
     let base = dirs::home_dir();
 
@@ -267,6 +275,19 @@ where
         0,
         format!("-javaagent:{}={}", authlib_jar.display(), auth_api_base_with_slash()),
     );
+
+    // Allocation RAM configurable via les settings du launcher (Xms / Xmx)
+    let settings = crate::settings::LauncherSettings::load();
+    let ram_min = settings.ram_min_gb.clamp(1, 16);
+    let ram_max = settings.ram_max_gb.clamp(ram_min, 16);
+    game.jvm_args.push(format!("-Xms{}G", ram_min));
+    game.jvm_args.push(format!("-Xmx{}G", ram_max));
+
+    // Résolution de la fenêtre configurable via les settings
+    game.game_args.push("--width".to_string());
+    game.game_args.push(settings.res_width.to_string());
+    game.game_args.push("--height".to_string());
+    game.game_args.push(settings.res_height.to_string());
 
     on_progress(
         "starting",

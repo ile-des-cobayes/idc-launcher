@@ -7,6 +7,8 @@ mod resources;
 mod news;
 mod optional_mods;
 mod discord_rpc;
+mod stats;
+mod settings;
 
 use database::Database;
 use discord_auth::DiscordAuth;
@@ -90,6 +92,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         // Auto-update : expose les commandes JS `check()` / `downloadAndInstall()`
         // au frontend (voir main.js). Configuré via tauri.conf.json (endpoints +
         // clé publique de vérification de signature).
@@ -119,12 +122,16 @@ pub fn run() {
             let discord_rpc_clone = discord_rpc.clone();
 
             // Connexion initiale au Discord RPC (dans le launcher)
-            tauri::async_runtime::spawn(async move {
-                let rpc = discord_rpc_clone.as_ref().clone();
-                if let Err(e) = rpc.connect().await {
-                    eprintln!("Erreur de connexion Discord RPC : {}", e);
-                }
-            });
+            // Uniquement si activé dans les settings
+            let rpc_enabled = settings::LauncherSettings::load().discord_rpc_enabled;
+            if rpc_enabled {
+                tauri::async_runtime::spawn(async move {
+                    let rpc = discord_rpc_clone.as_ref().clone();
+                    if let Err(e) = rpc.connect().await {
+                        eprintln!("Erreur de connexion Discord RPC : {}", e);
+                    }
+                });
+            }
 
             // La connexion à MySQL est async : on la lance en tâche de fond
             // et on remplit `AppState.db` une fois prête, sans bloquer le
@@ -151,7 +158,15 @@ pub fn run() {
             commands::set_launcher_window_mode,
             commands::start_discord_auth,
             commands::complete_discord_auth,
+            commands::check_saved_session,
             commands::refresh_discord_token,
+            commands::logout,
+            commands::get_player_stats,
+            commands::record_login,
+            commands::add_playtime,
+            commands::get_settings,
+            commands::save_settings,
+            commands::get_total_ram,
             commands::get_user_by_discord_id,
             commands::create_user,
             commands::launch_game,

@@ -291,16 +291,20 @@ pub async fn launch_game(
 /// à ouvrir dans le navigateur système (le frontend s'en charge via
 /// le plugin `opener`).
 ///
+/// `remember_me` détermine si le refresh token est stocké dans le keychain
+/// pour les prochaines sessions (case "rester connecté").
+///
 /// On passe `discord_auth` (cloné, c'est juste un Arc) au serveur de
 /// callback : c'est lui qui échange désormais le code contre un profil
 /// dès qu'il reçoit la requête, pour pouvoir afficher le pseudo/avatar
 /// sur la page de confirmation.
 #[tauri::command]
-pub async fn start_discord_auth(state: State<'_, AppState>) -> Result<String, String> {
+pub async fn start_discord_auth(remember_me: bool, state: State<'_, AppState>) -> Result<String, String> {
+    println!("[AUTH] start_discord_auth appelé avec remember_me = {}", remember_me);
     state.callback_server.reset().await;
     state
         .callback_server
-        .start(state.discord_auth.clone())
+        .start(state.discord_auth.clone(), remember_me)
         .await?;
     let (url, _csrf) = state.discord_auth.get_auth_url().await;
     Ok(url)
@@ -322,7 +326,121 @@ pub async fn complete_discord_auth(state: State<'_, AppState>) -> Result<Discord
 
     state.callback_server.reset().await;
 
+    // Enregistrer le login dans les stats
+    let mut stats = crate::stats::PlayerStats::load();
+    let _ = stats.record_login();
+
     result
+}
+
+/// Récupère les statistiques du joueur (last login, nb de connexions, temps de jeu).
+#[tauri::command]
+pub fn get_player_stats() -> Result<crate::stats::PlayerStats, String> {
+    Ok(crate::stats::PlayerStats::load())
+}
+
+/// Enregistre un login (met à jour last_login et incrémente le compteur).
+#[tauri::command]
+pub fn record_login() -> Result<(), String> {
+    let mut stats = crate::stats::PlayerStats::load();
+    stats.record_login()
+}
+
+/// Ajoute du temps de jeu aux statistiques.
+#[tauri::command]
+pub fn add_playtime(seconds: u64) -> Result<(), String> {
+    let mut stats = crate::stats::PlayerStats::load();
+    stats.add_playtime(seconds)
+}
+
+/// Récupère les settings du launcher (RAM allouée, etc.).
+#[tauri::command]
+pub fn get_settings() -> Result<crate::settings::LauncherSettings, String> {
+    Ok(crate::settings::LauncherSettings::load())
+}
+
+/// Sauvegarde les settings du launcher.
+#[tauri::command]
+pub fn save_settings(
+    ram_min_gb: u32,
+    ram_max_gb: u32,
+    game_dir: Option<String>,
+    res_width: u32,
+    res_height: u32,
+    post_launch_action: String,
+    discord_rpc_enabled: bool,
+) -> Result<(), String> {
+    if ram_min_gb < 1 || ram_min_gb > 16 {
+        return Err("RAM min doit être entre 1 et 16 Go".to_string());
+    }
+    if ram_max_gb < ram_min_gb || ram_max_gb > 16 {
+        return Err("RAM max doit être entre RAM min et 16 Go".to_string());
+    }
+    let settings = crate::settings::LauncherSettings {
+        ram_min_gb,
+        ram_max_gb,
+        game_dir,
+        res_width,
+        res_height,
+        post_launch_action,
+        discord_rpc_enabled,
+    };
+    settings.save()
+}
+
+/// RAM totale disponible sur la machine (en Go).
+#[tauri::command]
+pub fn get_total_ram() -> u32 {
+    crate::settings::LauncherSettings::total_ram_gb()
+}
+
+/// Déconnecte l'utilisateur en supprimant la session sauvegardée.
+/// Le frontend devra alors rediriger vers l'écran de connexion.
+#[tauri::command]
+pub fn logout(state: State<'_, AppState>) -> Result<(), String> {
+    state.discord_auth.logout()
+}
+
+/// Vérifie si une session précédente existe (refresh token dans le keychain)
+/// et tente de la restaurer automatiquement. Retourne None si aucune session
+/// sauvegardée n'est disponible.
+#[tauri::command]
+pub async fn check_saved_session(state: State<'_, AppState>) -> Result<Option<DiscordUser>, String> {
+    println!("[SESSION] check_saved_session appelé");
+    let discord_auth = state.discord_auth.clone();
+
+    // Essayer de récupérer un access token via le refresh token stocké
+    match discord_auth.get_valid_access_token().await {
+        Ok(access_token) => {
+            println!("[SESSION] Access token rafraîchi avec succès");
+            let mut user_info = discord_auth
+                .get_user_info(&access_token)
+                .await?;
+
+            user_info.in_guild = discord_auth
+                .is_in_required_guild(&access_token)
+                .await
+                .unwrap_or(false);
+
+            println!("[SESSION] Session restaurée pour user {}", user_info.username);
+            Ok(Some(DiscordUser {
+                access_token: Some(access_token),
+                ..user_info
+            }))
+        }
+        Err(e) => {
+            println!("[SESSION] Échec de restauration : {}", e);
+            Ok(None)
+        }
+    }
+    .map(|opt| {
+        // Enregistrer le login dans les stats si la session est restaurée
+        if opt.is_some() {
+            let mut stats = crate::stats::PlayerStats::load();
+            let _ = stats.record_login();
+        }
+        opt
+    })
 }
 
 /// Rafraîchit le token Discord en utilisant le refresh token stocké

@@ -8,11 +8,13 @@ const { relaunch } = window.__TAURI__.process;
 const ecranConnexion = document.getElementById("ecran-connexion");
 const ecranPseudo = document.getElementById("ecran-pseudo");
 const ecranConnecte = document.getElementById("ecran-connecte");
+const ecranChargement = document.getElementById("ecran-chargement");
 const statutAuth = document.getElementById("statut-auth");
 const erreur = document.getElementById("erreur");
 const avatarInitiale = document.getElementById("avatar-initiale");
 
 const btnDiscord = document.getElementById("btn-discord");
+const checkboxRememberMe = document.getElementById("checkbox-remember-me");
 const btnValiderPseudo = document.getElementById("btn-valider-pseudo");
 const btnJouer = document.getElementById("btn-jouer");
 const launchProgress = document.getElementById("launch-progress");
@@ -29,6 +31,17 @@ const modalSkin = document.getElementById("modal-skin");
 const skinPreviewImg = document.getElementById("skin-preview-img");
 const inputSkinUpload = document.getElementById("input-skin-upload");
 const btnDeleteSkin = document.getElementById("btn-delete-skin");
+const btnLogout = document.getElementById("btn-logout");
+
+// Gestion des settings
+const btnSettings = document.getElementById("btn-settings");
+const modalSettings = document.getElementById("modal-settings");
+const settingsRamMinRange = document.getElementById("settings-ram-min-range");
+const settingsRamMinValue = document.getElementById("settings-ram-min-value");
+const settingsRamMaxRange = document.getElementById("settings-ram-max-range");
+const settingsRamMaxValue = document.getElementById("settings-ram-max-value");
+const settingsRamTotal = document.getElementById("settings-ram-total");
+const btnCloseSettings = document.getElementById("btn-close-settings");
 const btnCloseModal = document.getElementById("btn-close-modal");
 const skinStatus = document.getElementById("skin-status");
 const modelSteve = document.getElementById("model-steve");
@@ -98,6 +111,7 @@ let newsCourantes = [];
 let lancementEnCours = false;
 let jeuLance = false;
 let cosmeticsProfile = null;
+let jeuStartTime = null;
 
 // Ecrans de connexion/pseudo : format vertical.
 // Ecran de jeu : format fenetre classique, comme un launcher normal.
@@ -151,7 +165,7 @@ async function afficherEcran(ecran) {
     await definirTailleFenetre(TAILLE_VERTICALE.largeur, TAILLE_VERTICALE.hauteur);
   }
 
-  [ecranConnexion, ecranPseudo, ecranConnecte, ecranMaj].forEach((e) => e.classList.add("cache"));
+  [ecranChargement, ecranConnexion, ecranPseudo, ecranConnecte, ecranMaj].forEach((e) => e.classList.add("cache"));
   ecran.classList.remove("cache");
 }
 
@@ -211,8 +225,20 @@ if (tauriEvent?.listen) {
     console.warn("Écoute de la progression indisponible :", error);
   });
 
-  tauriEvent.listen("game-exited", () => {
+  tauriEvent.listen("game-exited", async () => {
     reinitialiserBoutonJouer();
+    // Tracker le temps de jeu
+    if (jeuStartTime) {
+      const duration = Math.floor((Date.now() - jeuStartTime) / 1000);
+      if (duration > 0) {
+        try {
+          await invoke("add_playtime", { seconds: duration });
+        } catch (e) {
+          console.warn("Impossible d'ajouter le temps de jeu :", e);
+        }
+      }
+      jeuStartTime = null;
+    }
   }).catch((error) => {
     console.warn("Écoute de fermeture du jeu indisponible :", error);
   });
@@ -392,7 +418,38 @@ async function openSkinModal() {
 
   await loadSkinModel();
   loadSkinPreview();
+  await loadPlayerStats();
   modalSkin.classList.remove("cache");
+}
+
+// Charger et afficher les statistiques du joueur
+async function loadPlayerStats() {
+  try {
+    const stats = await invoke("get_player_stats");
+    const lastLoginEl = document.getElementById("stat-last-login");
+    const loginCountEl = document.getElementById("stat-login-count");
+    const playtimeEl = document.getElementById("stat-playtime");
+
+    if (lastLoginEl) {
+      if (stats.last_login) {
+        const d = new Date(stats.last_login);
+        lastLoginEl.textContent = d.toLocaleDateString("fr-FR", {
+          day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+        });
+      } else {
+        lastLoginEl.textContent = "—";
+      }
+    }
+    if (loginCountEl) loginCountEl.textContent = String(stats.login_count || 0);
+    if (playtimeEl) {
+      const seconds = stats.total_playtime_seconds || 0;
+      const hours = Math.floor(seconds / 3600);
+      const mins = Math.floor((seconds % 3600) / 60);
+      playtimeEl.textContent = hours > 0 ? `${hours}h ${mins}min` : `${mins}min`;
+    }
+  } catch (e) {
+    console.warn("Impossible de charger les stats :", e);
+  }
 }
 
 // Fermer la modal
@@ -1158,11 +1215,50 @@ async function verifierMiseAJour() {
 }
 
 (async () => {
+  // L'écran de chargement est visible par défaut (pas de classe "cache" dans le HTML).
+  // On le garde affiché pendant toute la vérification initiale.
+  definirTailleFenetre(TAILLE_VERTICALE.largeur, TAILLE_VERTICALE.hauteur);
+
   const majEnCours = await verifierMiseAJour();
   if (!majEnCours) {
-    // Pas de mise à jour (ou vérification impossible) : démarrage normal,
-    // écran de connexion au format vertical comme avant.
-    definirTailleFenetre(TAILLE_VERTICALE.largeur, TAILLE_VERTICALE.hauteur);
+    // Pas de mise à jour : on vérifie la session sauvegardée.
+
+    try {
+      const savedSession = await invoke("check_saved_session");
+      if (savedSession) {
+        discordUserCourant = savedSession;
+
+        const existingUser = await invoke("get_user_by_discord_id", {
+          discordId: savedSession.id,
+        });
+
+        if (!savedSession.in_guild) {
+          if (existingUser) {
+            await afficherEcran(ecranConnexion);
+            afficherErreur(
+                `Ta session a expiré. Tu dois être membre du Discord de L'île des Cobayes pour jouer. Rejoins-le ici : ${DISCORD_INVITE_URL}`
+            );
+          } else {
+            await afficherEcran(ecranConnexion);
+          }
+          return;
+        }
+
+        if (existingUser) {
+          usernameCourant = existingUser.username;
+          await definirProfil(existingUser.username);
+          await afficherEcran(ecranConnecte);
+        } else {
+          // Session Discord valide mais pas de compte IDC : retour à l'écran de connexion
+          await afficherEcran(ecranConnexion);
+        }
+      } else {
+        await afficherEcran(ecranConnexion);
+      }
+    } catch (e) {
+      console.warn("Impossible de restaurer la session :", e);
+      await afficherEcran(ecranConnexion);
+    }
   }
 })();
 
@@ -1171,7 +1267,8 @@ btnDiscord.addEventListener("click", async () => {
   statutAuth.textContent = "Ouverture du navigateur...";
 
   try {
-    const authUrl = await invoke("start_discord_auth");
+    const rememberMe = checkboxRememberMe ? checkboxRememberMe.checked : true;
+    const authUrl = await invoke("start_discord_auth", { rememberMe });
     await openUrl(authUrl);
 
     statutAuth.textContent = "En attente de la connexion dans le navigateur...";
@@ -1285,6 +1382,24 @@ btnJouer.addEventListener("click", async () => {
       detail: "Bon jeu sur L'île des Cobayes !",
     });
     jeuLance = true;
+    jeuStartTime = Date.now();
+
+    // Action post-lancement selon les settings
+    try {
+      const settings = await invoke("get_settings");
+      if (settings.post_launch_action === "close") {
+        const { exit } = window.__TAURI__.process;
+        await exit(0);
+      } else if (settings.post_launch_action === "ask") {
+        if (confirm("Le jeu est lancé ! Veux-tu fermer le launcher ?")) {
+          const { exit } = window.__TAURI__.process;
+          await exit(0);
+        }
+      }
+      // "keep_open" : on ne fait rien, le launcher reste ouvert
+    } catch (e) {
+      console.warn("Action post-lancement impossible :", e);
+    }
   } catch (e) {
     afficherErreur(`Erreur : ${e}`);
     mettreAJourProgressionLancement({
@@ -1315,6 +1430,179 @@ btnJouer.addEventListener("click", async () => {
 if (btnProfil) btnProfil.addEventListener("click", openSkinModal);
 if (btnCloseModal) btnCloseModal.addEventListener("click", closeSkinModal);
 if (btnDeleteSkin) btnDeleteSkin.addEventListener("click", deleteCustomSkin);
+if (btnLogout) btnLogout.addEventListener("click", async () => {
+  if (!confirm("Es-tu sûr de vouloir te déconnecter ?")) return;
+  try {
+    await invoke("logout");
+    // Reset l'état local
+    discordUserCourant = null;
+    usernameCourant = null;
+    closeSkinModal();
+    await afficherEcran(ecranConnexion);
+  } catch (e) {
+    afficherErreur(`Erreur lors de la déconnexion : ${e}`);
+  }
+});
+
+// ============================================================================
+// Settings
+// ============================================================================
+
+const SETTINGS_DEFAULTS = {
+  ram_min_gb: 2,
+  ram_max_gb: 4,
+  game_dir: "",
+  res_width: 1280,
+  res_height: 720,
+  post_launch_action: "ask",
+  discord_rpc_enabled: true,
+};
+
+let settingsDirty = false;
+
+async function openSettingsModal() {
+  modalSettings.classList.remove("cache");
+  await loadSettings();
+  switchSettingsTab("performance");
+}
+
+async function loadSettings() {
+  try {
+    const [settings, totalRam] = await Promise.all([
+      invoke("get_settings"),
+      invoke("get_total_ram"),
+    ]);
+    const maxRam = Math.min(16, totalRam);
+
+    if (settingsRamMinRange) {
+      settingsRamMinRange.max = String(maxRam);
+      settingsRamMinRange.value = String(settings.ram_min_gb);
+    }
+    if (settingsRamMinValue) settingsRamMinValue.textContent = `${settings.ram_min_gb} Go`;
+    if (settingsRamMaxRange) {
+      settingsRamMaxRange.max = String(maxRam);
+      settingsRamMaxRange.value = String(settings.ram_max_gb);
+    }
+    if (settingsRamMaxValue) settingsRamMaxValue.textContent = `${settings.ram_max_gb} Go`;
+    if (settingsRamTotal) settingsRamTotal.textContent = `${totalRam} Go`;
+
+    const gameDirInput = document.getElementById("settings-game-dir");
+    if (gameDirInput) gameDirInput.value = settings.game_dir || "";
+
+    const resWidth = document.getElementById("settings-res-width");
+    const resHeight = document.getElementById("settings-res-height");
+    if (resWidth) resWidth.value = String(settings.res_width);
+    if (resHeight) resHeight.value = String(settings.res_height);
+
+    const postLaunch = document.getElementById("settings-post-launch");
+    if (postLaunch) postLaunch.value = settings.post_launch_action;
+
+    const discordRpc = document.getElementById("settings-discord-rpc");
+    if (discordRpc) discordRpc.checked = settings.discord_rpc_enabled;
+
+    settingsDirty = false;
+  } catch (e) {
+    console.warn("Impossible de charger les settings :", e);
+  }
+}
+
+async function saveSettings() {
+  const ramMin = parseInt(settingsRamMinRange?.value || "2", 10);
+  const ramMax = parseInt(settingsRamMaxRange?.value || "4", 10);
+  const gameDir = document.getElementById("settings-game-dir")?.value || null;
+  const resWidth = parseInt(document.getElementById("settings-res-width")?.value || "1280", 10);
+  const resHeight = parseInt(document.getElementById("settings-res-height")?.value || "720", 10);
+  const postLaunch = document.getElementById("settings-post-launch")?.value || "ask";
+  const discordRpc = document.getElementById("settings-discord-rpc")?.checked ?? true;
+
+  try {
+    await invoke("save_settings", {
+      ramMinGb: ramMin,
+      ramMaxGb: ramMax,
+      gameDir: gameDir || null,
+      resWidth,
+      resHeight,
+      postLaunchAction: postLaunch,
+      discordRpcEnabled: discordRpc,
+    });
+    settingsDirty = false;
+  } catch (e) {
+    console.warn("Erreur sauvegarde settings :", e);
+  }
+}
+
+function closeSettingsModal() {
+  if (settingsDirty) saveSettings();
+  modalSettings.classList.add("cache");
+}
+
+function switchSettingsTab(tabName) {
+  document.querySelectorAll(".settings-nav-item").forEach((btn) => {
+    btn.classList.toggle("settings-nav-item--actif", btn.dataset.settingsTab === tabName);
+  });
+  document.querySelectorAll(".settings-panel").forEach((panel) => {
+    panel.classList.toggle("cache", panel.dataset.settingsPanel !== tabName);
+  });
+}
+
+// Navigation des onglets settings
+document.querySelectorAll(".settings-nav-item").forEach((btn) => {
+  btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab));
+});
+
+// Sélecteur de dossier d'installation
+if (document.getElementById("btn-browse-game-dir")) {
+  document.getElementById("btn-browse-game-dir").addEventListener("click", async () => {
+    try {
+      const { open } = window.__TAURI__.dialog;
+      const selected = await open({ directory: true, multiple: false });
+      if (selected) {
+        const gameDirInput = document.getElementById("settings-game-dir");
+        if (gameDirInput) {
+          gameDirInput.value = selected;
+          settingsDirty = true;
+        }
+      }
+    } catch (e) {
+      console.warn("Sélecteur de dossier indisponible :", e);
+    }
+  });
+}
+
+// Auto-save sur changement de champs
+["settings-ram-min-range", "settings-ram-max-range", "settings-res-width", "settings-res-height", "settings-post-launch", "settings-discord-rpc"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("change", () => { settingsDirty = true; });
+    el.addEventListener("input", () => { settingsDirty = true; });
+  }
+});
+
+// Mise à jour des labels de valeurs RAM
+if (settingsRamMinRange) {
+  settingsRamMinRange.addEventListener("input", () => {
+    if (settingsRamMinValue) settingsRamMinValue.textContent = `${settingsRamMinRange.value} Go`;
+  });
+}
+if (settingsRamMaxRange) {
+  settingsRamMaxRange.addEventListener("input", () => {
+    if (settingsRamMaxValue) settingsRamMaxValue.textContent = `${settingsRamMaxRange.value} Go`;
+  });
+}
+
+if (btnSettings) btnSettings.addEventListener("click", openSettingsModal);
+if (btnCloseSettings) btnCloseSettings.addEventListener("click", closeSettingsModal);
+if (modalSettings) {
+  modalSettings.addEventListener("click", (e) => {
+    if (e.target === modalSettings) closeSettingsModal();
+  });
+}
+
+// Liens "À propos"
+const linkSite = document.getElementById("link-site");
+const linkDiscord = document.getElementById("link-discord");
+if (linkSite) linkSite.addEventListener("click", (e) => { e.preventDefault(); openUrl("https://ile-des-cobayes.fr"); });
+if (linkDiscord) linkDiscord.addEventListener("click", (e) => { e.preventDefault(); openUrl("https://discord.gg/KMBNxjnvxH"); })
 
 // Ecouteurs d'événements pour les mods facultatifs
 if (btnOptionalMods) {
@@ -1449,6 +1737,21 @@ function definirProfil(nom) {
   avatarInitiale.textContent = (nom[0] || "?").toUpperCase();
   if (btnProfil) {
     btnProfil.title = `${nom} — gérer mon skin`;
+  }
+
+  // Salutation personnalisée selon l'heure de la journée
+  const salutationEl = document.getElementById("salutation-joueur");
+  if (salutationEl && nom) {
+    const heure = new Date().getHours();
+    let salutation;
+    if (heure >= 5 && heure < 12) {
+      salutation = "Bonjour";
+    } else if (heure >= 12 && heure < 18) {
+      salutation = "Bon après-midi";
+    } else {
+      salutation = "Bonsoir";
+    }
+    salutationEl.textContent = `${salutation}, ${nom} !`;
   }
 
   // Charger l'avatar et le modèle si on a discordUserCourant

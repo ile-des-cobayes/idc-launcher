@@ -1,4 +1,3 @@
-use keyring::Entry;
 use oauth2::{
     AuthorizationCode, CsrfToken, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, TokenResponse,
 };
@@ -6,9 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-/// Clé utilisée pour stocker le refresh token dans le keychain OS
-const KEYRING_SERVICE: &str = "idc-launcher";
-const KEYRING_USER: &str = "discord_refresh_token";
+/// Nom du fichier de session dans le dossier de données de l'app.
+/// On stocke le refresh token dans un fichier plutôt que dans le keychain OS :
+/// le keychain macOS lie les items à la signature de l'app, donc en dev
+/// (binaire recompilé à chaque fois) le token devient illisible au redémarrage.
+const SESSION_FILE: &str = "session.json";
 
 /// Serveur Discord officiel de L'île des Cobayes. L'appartenance à ce
 /// serveur est requise pour créer un compte et pour jouer (voir
@@ -97,40 +98,73 @@ impl DiscordAuth {
         (auth_url.to_string(), csrf_secret)
     }
 
-    /// Stocke le refresh token dans le keychain OS de manière sécurisée
+    /// Chemin vers le fichier de session dans le dossier de données de l'app.
+    fn session_file_path() -> Result<std::path::PathBuf, String> {
+        let data_dir = dirs::data_dir()
+            .ok_or_else(|| "Impossible de déterminer le dossier de données".to_string())?
+            .join("idc-launcher");
+        std::fs::create_dir_all(&data_dir)
+            .map_err(|e| format!("Impossible de créer le dossier de données : {}", e))?;
+        Ok(data_dir.join(SESSION_FILE))
+    }
+
+    /// Stocke le refresh token dans le fichier de session local.
     fn store_refresh_token(&self, refresh_token: &str) -> Result<(), String> {
-        let entry = Entry::new(KEYRING_SERVICE, KEYRING_USER)
-            .map_err(|e| format!("Impossible d'accéder au keychain : {}", e))?;
-        entry
-            .set_password(refresh_token)
+        println!("[SESSION] Stockage du refresh token dans le fichier...");
+        let path = Self::session_file_path()?;
+        let content = serde_json::json!({ "refresh_token": refresh_token });
+        std::fs::write(&path, serde_json::to_string(&content).unwrap())
             .map_err(|e| format!("Impossible de stocker le refresh token : {}", e))?;
+        println!("[SESSION] Refresh token stocké : {}", path.display());
         Ok(())
     }
 
-    /// Récupère le refresh token depuis le keychain OS
+    /// Récupère le refresh token depuis le fichier de session local.
     fn get_refresh_token(&self) -> Result<Option<String>, String> {
-        let entry = Entry::new(KEYRING_SERVICE, KEYRING_USER)
-            .map_err(|e| format!("Impossible d'accéder au keychain : {}", e))?;
-        match entry.get_password() {
-            Ok(token) => Ok(Some(token)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(format!("Impossible de récupérer le refresh token : {}", e)),
+        println!("[SESSION] Lecture du refresh token...");
+        let path = Self::session_file_path()?;
+        if !path.exists() {
+            println!("[SESSION] Aucun fichier de session");
+            return Ok(None);
+        }
+        let content = std::fs::read_to_string(&path)
+            .map_err(|e| format!("Impossible de lire le fichier de session : {}", e))?;
+        let value: serde_json::Value = serde_json::from_str(&content)
+            .map_err(|e| format!("Fichier de session corrompu : {}", e))?;
+        match value["refresh_token"].as_str() {
+            Some(token) if !token.is_empty() => {
+                println!("[SESSION] Refresh token trouvé ({} caractères)", token.len());
+                Ok(Some(token.to_string()))
+            }
+            _ => {
+                println!("[SESSION] Refresh token vide dans le fichier");
+                Ok(None)
+            }
         }
     }
 
-    /// Supprime le refresh token du keychain
+    /// Supprime le refresh token du fichier de session.
     fn clear_refresh_token(&self) -> Result<(), String> {
-        let entry = Entry::new(KEYRING_SERVICE, KEYRING_USER)
-            .map_err(|e| format!("Impossible d'accéder au keychain : {}", e))?;
-        entry
-            .set_password("")
-            .map_err(|e| format!("Impossible de supprimer le refresh token : {}", e))?;
+        println!("[SESSION] Suppression du refresh token...");
+        let path = Self::session_file_path()?;
+        if path.exists() {
+            std::fs::remove_file(&path)
+                .map_err(|e| format!("Impossible de supprimer le fichier de session : {}", e))?;
+            println!("[SESSION] Fichier de session supprimé");
+        }
         Ok(())
+    }
+
+    /// Déconnecte l'utilisateur en supprimant la session sauvegardée.
+    /// Appelée par la commande Tauri `logout`.
+    pub fn logout(&self) -> Result<(), String> {
+        self.clear_refresh_token()
     }
 
     /// Échange un code d'autorisation Discord contre des tokens
     /// Retourne (access_token, refresh_token)
-    pub async fn exchange_code(&self, code: &str) -> Result<(String, String), String> {
+    /// Si `remember_me` est false, le refresh token n'est PAS stocké dans le keychain
+    pub async fn exchange_code(&self, code: &str, remember_me: bool) -> Result<(String, String), String> {
         let client = self.build_client();
 
         let pkce_verifier = self.pkce_verifier.lock().await;
@@ -150,8 +184,13 @@ impl DiscordAuth {
             .map(|rt| rt.secret().clone())
             .ok_or_else(|| "No refresh token received from Discord".to_string())?;
 
-        // Stocker le refresh token pour les prochains lancements
-        self.store_refresh_token(&refresh_token)?;
+        // Ne stocker le refresh token que si l'utilisateur a coché "rester connecté"
+        println!("[AUTH] exchange_code appelé avec remember_me = {}", remember_me);
+        if remember_me {
+            self.store_refresh_token(&refresh_token)?;
+        } else {
+            println!("[AUTH] remember_me = false, refresh token NON stocké");
+        }
 
         Ok((access_token, refresh_token))
     }

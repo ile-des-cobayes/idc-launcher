@@ -49,8 +49,31 @@
     </section>
   </section>
 
+  <!-- Écran de chargement au démarrage : affiché pendant la vérification
+       de la session sauvegardée (refresh token) et des mises à jour. -->
+  <section id="ecran-chargement" class="ecran ecran--vertical">
+    <div class="chargement-header">
+      <div class="marque-icone"><span>I</span></div>
+      <p class="marque-nom">L'ÎLE DES COBAYES</p>
+    </div>
+    <div class="chargement-centre">
+      <div class="chargement-roue" aria-hidden="true">
+        <span class="roue-dent dent-1"></span>
+        <span class="roue-dent dent-2"></span>
+        <span class="roue-dent dent-3"></span>
+        <span class="roue-dent dent-4"></span>
+        <span class="roue-dent dent-5"></span>
+        <span class="roue-dent dent-6"></span>
+        <span class="roue-dent dent-7"></span>
+        <span class="roue-dent dent-8"></span>
+        <span class="roue-centre"></span>
+      </div>
+      <p class="chargement-texte">Chargement...</p>
+    </div>
+  </section>
+
   <!-- Écran 1 : Connexion -->
-  <section id="ecran-connexion" class="ecran ecran--vertical">
+  <section id="ecran-connexion" class="ecran ecran--vertical cache">
     <div class="connexion-orbite" aria-hidden="true"></div>
     <div class="marque">
       <div class="marque-icone"><span>I</span></div>
@@ -71,6 +94,10 @@
       </svg>
       Se connecter avec Discord
     </button>
+    <label class="checkbox-remember">
+      <input type="checkbox" id="checkbox-remember-me" checked />
+      <span class="checkbox-label">Rester connecté</span>
+    </label>
     <p id="statut-auth" class="statut"></p>
     <p class="connexion-legal">En continuant, tu acceptes les règles de la communauté de L'île des Cobayes.</p>
   </section>
@@ -139,6 +166,12 @@
             <div id="notif-liste" class="notif-liste"></div>
           </div>
         </div>
+        <button id="btn-settings" class="nav-icone nav-icone--bas" title="Paramètres">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
         <button id="btn-profil" class="avatar-profil" title="Gérer mon skin">
           <span class="profil-avatar" id="avatar-initiale">?</span>
           <img id="avatar-skin" class="profil-avatar-skin cache" src="" alt="Skin" />
@@ -179,9 +212,29 @@
           </label>
           <button id="btn-delete-skin" class="btn-danger">Supprimer le skin</button>
           <button id="btn-goto-capes" class="btn-secondaire" type="button">Choisir ma cape</button>
+          <button id="btn-logout" class="btn-danger" type="button">Se déconnecter</button>
         </div>
 
         <p id="skin-status" class="skin-status"></p>
+
+        <!-- Statistiques du joueur -->
+        <div class="profil-stats">
+          <h3>Statistiques</h3>
+          <div class="profil-stats-grid">
+            <div class="profil-stat">
+              <span class="profil-stat-label">Dernière connexion</span>
+              <span id="stat-last-login" class="profil-stat-value">—</span>
+            </div>
+            <div class="profil-stat">
+              <span class="profil-stat-label">Connexions</span>
+              <span id="stat-login-count" class="profil-stat-value">0</span>
+            </div>
+            <div class="profil-stat">
+              <span class="profil-stat-label">Temps de jeu</span>
+              <span id="stat-playtime" class="profil-stat-value">0h</span>
+            </div>
+          </div>
+        </div>
 
         <button id="btn-close-modal" class="btn-fermer">Fermer</button>
       </div>
@@ -199,6 +252,109 @@
       </div>
     </div>
 
+    <!-- Modal Settings -->
+    <div id="modal-settings" class="modal cache">
+      <div class="modal-contenu modal-settings">
+        <h2>Paramètres</h2>
+        <div class="settings-layout">
+          <nav class="settings-nav">
+            <button class="settings-nav-item settings-nav-item--actif" data-settings-tab="performance">Performance</button>
+            <button class="settings-nav-item" data-settings-tab="jeu">Jeu</button>
+            <button class="settings-nav-item" data-settings-tab="integrations">Intégrations</button>
+            <button class="settings-nav-item" data-settings-tab="apropos">À propos</button>
+          </nav>
+          <div class="settings-panels">
+
+            <!-- Performance -->
+            <div class="settings-panel" data-settings-panel="performance">
+              <h3>Mémoire vive (RAM)</h3>
+              <p class="settings-hint">Allocation mémoire pour Minecraft.</p>
+              <div class="settings-ram-block">
+                <label class="settings-ram-label">RAM minimum (Xms)</label>
+                <p class="settings-hint">Réservé au démarrage. Minimum recommandé : 2 Go.</p>
+                <div class="settings-ram-row">
+                  <input type="range" id="settings-ram-min-range" min="1" max="16" step="1" value="2" />
+                  <span id="settings-ram-min-value" class="settings-ram-value">2 Go</span>
+                </div>
+              </div>
+              <div class="settings-ram-block">
+                <label class="settings-ram-label">RAM maximum (Xmx)</label>
+                <p class="settings-hint">Plafond de RAM utilisable par le jeu.</p>
+                <div class="settings-ram-row">
+                  <input type="range" id="settings-ram-max-range" min="1" max="16" step="1" value="4" />
+                  <span id="settings-ram-max-value" class="settings-ram-value">4 Go</span>
+                </div>
+              </div>
+              <p class="settings-hint">RAM totale de ta machine : <span id="settings-ram-total">—</span></p>
+            </div>
+
+            <!-- Jeu -->
+            <div class="settings-panel cache" data-settings-panel="jeu">
+              <h3>Installation</h3>
+              <div class="settings-field">
+                <label class="settings-label">Dossier d'installation</label>
+                <p class="settings-hint">Dossier où le jeu est installé et lancé.</p>
+                <div class="settings-input-row">
+                  <input type="text" id="settings-game-dir" class="settings-input" placeholder="Dossier par défaut" readonly />
+                  <button id="btn-browse-game-dir" class="btn-secondaire" type="button">Parcourir</button>
+                </div>
+              </div>
+
+              <h3>Affichage</h3>
+              <div class="settings-field">
+                <label class="settings-label">Résolution de la fenêtre</label>
+                <div class="settings-input-row">
+                  <input type="number" id="settings-res-width" class="settings-input settings-input--small" placeholder="1280" min="640" max="3840" />
+                  <span class="settings-separator">×</span>
+                  <input type="number" id="settings-res-height" class="settings-input settings-input--small" placeholder="720" min="480" max="2160" />
+                </div>
+              </div>
+
+              <h3>Après le lancement</h3>
+              <div class="settings-field">
+                <label class="settings-label">Action du launcher une fois le jeu démarré</label>
+                <select id="settings-post-launch" class="settings-select">
+                  <option value="ask">Me demander</option>
+                  <option value="keep_open">Garder le launcher ouvert</option>
+                  <option value="close">Fermer le launcher</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Intégrations -->
+            <div class="settings-panel cache" data-settings-panel="integrations">
+              <h3>Intégrations</h3>
+              <div class="settings-field settings-field--row">
+                <div>
+                  <label class="settings-label">Discord Rich Presence</label>
+                  <p class="settings-hint">Affiche ton activité sur ton profil Discord.</p>
+                </div>
+                <label class="settings-toggle">
+                  <input type="checkbox" id="settings-discord-rpc" checked />
+                  <span class="settings-toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- À propos -->
+            <div class="settings-panel cache" data-settings-panel="apropos">
+              <h3>À propos</h3>
+              <div class="settings-about">
+                <p class="settings-about-name">L'Île des Cobayes Launcher</p>
+                <p class="settings-about-version">Version 0.3.0</p>
+                <div class="settings-about-links">
+                  <a href="#" id="link-site" class="settings-link">Site officiel ↗</a>
+                  <a href="#" id="link-discord" class="settings-link">Discord ↗</a>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+        <button id="btn-close-settings" class="btn-fermer">Fermer</button>
+      </div>
+    </div>
+
     <div class="jeu-principal">
       <span id="texte-connecte" class="sr-only"></span>
       <!-- Conteneur des onglets (sans barre du haut) -->
@@ -209,6 +365,7 @@
           <div class="jeu-corps">
             <div class="jeu-contenu-principal">
               <div class="jeu-texte-gauche">
+                <p id="salutation-joueur" class="jeu-eyebrow"></p>
                 <p class="jeu-eyebrow">Saison 01 — Serveur ouvert</p>
                 <h1 class="jeu-titre">L'ÎLE DES<br /><em>COBAYES</em></h1>
                 <p class="jeu-tagline">Une île, des aventures et une communauté prête à inventer la suite avec toi.</p>

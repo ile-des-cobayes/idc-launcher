@@ -1,6 +1,6 @@
 [package]
 name = "idc-launcher"
-version = "0.2.14"
+version = "0.3.0"
 description = "Launcher of L'Île des Cobayes"
 authors = ["Bowsy"]
 edition = "2021"
@@ -45,3 +45,5 @@ discord-rich-presence = "1.1.0"
 tauri-plugin-updater = "2"
 # Permet de relancer le launcher automatiquement après une mise à jour.
 tauri-plugin-process = "2"
+# Sélecteur de dossier natif pour choisir le dossier d'installation du jeu.
+tauri-plugin-dialog = "2"
