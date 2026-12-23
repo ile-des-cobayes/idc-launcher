@@ -24,9 +24,9 @@ jobs:
             args: '--bundles appimage'
             uploadPlainBinary: false
 
-          # Windows -> NSIS (updater-enabled, génère latest.json + .sig)
+          # Windows -> exe brut (bug NSIS amont, pas d'updater Windows pour l'instant)
           - platform: 'windows-latest'
-            args: '--bundles nsis'
+            args: '--no-bundle'
             uploadPlainBinary: true
 
     runs-on: ${{ matrix.platform }}
