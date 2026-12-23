@@ -14,20 +14,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS Universal (Intel + Apple Silicon) -> .dmg uniquement
+          # macOS Universal (Intel + Apple Silicon) -> .app (updater) + .dmg (distribution)
           - platform: 'macos-latest'
-            args: '--target universal-apple-darwin --bundles dmg'
+            args: '--target universal-apple-darwin --bundles app,dmg'
             uploadPlainBinary: false
 
-          # Linux -> AppImage uniquement (fichier portable unique)
+          # Linux -> AppImage (updater-enabled)
           - platform: 'ubuntu-22.04'
             args: '--bundles appimage'
             uploadPlainBinary: false
 
-          # Windows -> pas d'installeur (le bundler NSIS a un bug amont),
-          # on livre directement l'exécutable .exe brut
+          # Windows -> NSIS (updater-enabled, génère latest.json + .sig)
           - platform: 'windows-latest'
-            args: '--no-bundle'
+            args: '--bundles nsis'
             uploadPlainBinary: true
 
     runs-on: ${{ matrix.platform }}
