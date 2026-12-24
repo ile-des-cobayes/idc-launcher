@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IDC Launcher — Téléchargement</title>
+  <meta name="description" content="Téléchargez IDC Launcher pour Windows, macOS et Linux. Launcher officiel de L'Île des Cobayes.">
+  <style>
+    :root {
+      --vert: #79cb5d;
+      --vert-fonce: #4a8f3a;
+      --vert-clair: #a8e6a1;
+      --fond: #0d1f0d;
+      --fond-carte: #152815;
+      --texte: #e8f5e8;
+      --texte-doux: #9db89d;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--fond);
+      color: var(--texte);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+      background-image: radial-gradient(ellipse at 20% 0%, rgba(121,203,93,0.08) 0%, transparent 50%);
+    }
+    .logo {
+      font-size: 3rem;
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      margin-bottom: 0.25rem;
+      text-align: center;
+    }
+    h1 span { color: var(--vert); }
+    .subtitle {
+      color: var(--texte-doux);
+      margin-bottom: 2.5rem;
+      text-align: center;
+    }
+    .version-badge {
+      display: inline-block;
+      background: rgba(121,203,93,0.15);
+      color: var(--vert);
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      margin-bottom: 2rem;
+      border: 1px solid rgba(121,203,93,0.3);
+    }
+    .dl-principal {
+      background: var(--vert);
+      color: var(--fond);
+      border: none;
+      padding: 1rem 2.5rem;
+      font-size: 1.1rem;
+      font-weight: 700;
+      border-radius: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      transition: all 0.2s;
+      margin-bottom: 2.5rem;
+      text-decoration: none;
+    }
+    .dl-principal:hover {
+      background: var(--vert-clair);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(121,203,93,0.3);
+    }
+    .dl-principal:active { transform: translateY(0); }
+    .os-details {
+      color: var(--texte-doux);
+      font-size: 0.85rem;
+      margin-bottom: 2.5rem;
+      text-align: center;
+    }
+    .plateformes {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      max-width: 720px;
+      width: 100%;
+    }
+    .carte {
+      background: var(--fond-carte);
+      border: 1px solid rgba(121,203,93,0.15);
+      border-radius: 16px;
+      padding: 1.5rem;
+      text-align: center;
+      transition: all 0.2s;
+      text-decoration: none;
+      color: var(--texte);
+      display: block;
+    }
+    .carte:hover {
+      border-color: var(--vert);
+      transform: translateY(-3px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    .carte.detectee {
+      border-color: var(--vert);
+      background: rgba(121,203,93,0.08);
+    }
+    .carte .ico { font-size: 2.5rem; margin-bottom: 0.75rem; }
+    .carte .nom { font-weight: 600; font-size: 1rem; margin-bottom: 0.25rem; }
+    .carte .fmt { color: var(--texte-doux); font-size: 0.8rem; }
+    .carte .badge-os {
+      display: inline-block;
+      background: var(--vert);
+      color: var(--fond);
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      margin-top: 0.5rem;
+    }
+    .carte.indisponible {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+    footer {
+      margin-top: 3rem;
+      color: var(--texte-doux);
+      font-size: 0.8rem;
+      text-align: center;
+    }
+    footer a { color: var(--vert); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+    .chargement { color: var(--texte-doux); }
+    @media (max-width: 520px) {
+      .plateformes { grid-template-columns: 1fr; }
+      h1 { font-size: 1.5rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="logo">🌴</div>
+  <h1>IDC <span>Launcher</span></h1>
+  <p class="subtitle">Le launcher officiel de L'Île des Cobayes</p>
+  <div class="version-badge" id="version-badge">Chargement…</div>
+
+  <a href="#" class="dl-principal" id="dl-principal">
+    <span id="dl-ico">⬇</span>
+    <span id="dl-texte">Télécharger</span>
+  </a>
+  <p class="os-details" id="os-details">Détection de votre système…</p>
+
+  <div class="plateformes" id="plateformes">
+    <div class="carte chargement">Chargement des liens…</div>
+  </div>
+
+  <footer>
+    <p>Une île, des aventures, une communauté.</p>
+    <p><a href="https://ile-des-cobayes.fr" target="_blank">Site officiel</a> ·
+       <a href="https://github.com/ile-des-cobayes/idc-launcher" target="_blank">Code source</a></p>
+  </footer>
+
+  <script>
+    const REPO = 'ile-des-cobayes/idc-launcher';
+
+    // Détection OS
+    function detectOS() {
+      const ua = navigator.userAgent.toLowerCase();
+      const platform = (navigator.platform || '').toLowerCase();
+      if (ua.includes('win')) return 'windows';
+      if (ua.includes('mac') || platform.includes('mac')) return 'macos';
+      if (ua.includes('linux') || ua.includes('x11')) return 'linux';
+      if (ua.includes('android')) return 'android';
+      if (ua.includes('iphone') || ua.includes('ipad')) return 'ios';
+      return 'inconnu';
+    }
+
+    const OS_INFO = {
+      windows: { ico: '🪟', nom: 'Windows', fmt: 'Installateur .exe', match: ['.exe'] },
+      macos:   { ico: '🍎', nom: 'macOS',   fmt: 'Image .dmg',     match: ['.dmg'] },
+      linux:   { ico: '🐧', nom: 'Linux',   fmt: 'AppImage',       match: ['.AppImage', '.appimage'] },
+    };
+
+    const OS_CARTES = [
+      { key: 'windows', ico: '🪟', nom: 'Windows', fmt: '.exe (x64)' },
+      { key: 'macos',   ico: '🍎', nom: 'macOS',   fmt: '.dmg (universal)' },
+      { key: 'linux',   ico: '🐧', nom: 'Linux',   fmt: '.AppImage (x64)' },
+    ];
+
+    async function charger() {
+      const os = detectOS();
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);
+        const release = await res.json();
+        const assets = release.assets || [];
+        const version = release.tag_name.replace('app-v', '');
+
+        document.getElementById('version-badge').textContent = `Version ${version}`;
+
+        // Trouver le fichier pour un OS donné
+        function trouver(osKey) {
+          const info = OS_INFO[osKey];
+          if (!info) return null;
+          return assets.find(a => info.match.some(m => a.name.toLowerCase().endsWith(m.toLowerCase())));
+        }
+
+        // Bouton principal
+        const principal = trouver(os);
+        const dlPrincipal = document.getElementById('dl-principal');
+        if (principal && OS_INFO[os]) {
+          dlPrincipal.href = principal.browser_download_url;
+          document.getElementById('dl-ico').textContent = OS_INFO[os].ico;
+          document.getElementById('dl-texte').textContent = `Télécharger pour ${OS_INFO[os].nom}`;
+          document.getElementById('os-details').textContent =
+            `Détecté : ${OS_INFO[os].nom} — ${principal.name}`;
+        } else {
+          dlPrincipal.href = release.html_url;
+          document.getElementById('dl-texte').textContent = 'Voir toutes les versions';
+          document.getElementById('os-details').textContent =
+            'Système non détecté ou non supporté — choisissez votre plateforme ci-dessous';
+        }
+
+        // Cartes plateformes
+        const conteneur = document.getElementById('plateformes');
+        conteneur.innerHTML = '';
+        OS_CARTES.forEach(c => {
+          const fichier = trouver(c.key);
+          const carte = document.createElement(fichier ? 'a' : 'div');
+          carte.className = 'carte' + (fichier ? '' : ' indisponible') + (c.key === os ? ' detectee' : '');
+          if (fichier) carte.href = fichier.browser_download_url;
+          carte.innerHTML = `
+            <div class="ico">${c.ico}</div>
+            <div class="nom">${c.nom}</div>
+            <div class="fmt">${fichier ? c.fmt : 'Indisponible'}</div>
+            ${c.key === os ? '<span class="badge-os">Votre OS</span>' : ''}
+          `;
+          conteneur.appendChild(carte);
+        });
+      } catch (e) {
+        document.getElementById('version-badge').textContent = 'Erreur';
+        document.getElementById('plateformes').innerHTML =
+          '<div class="carte"><div class="nom">Impossible de charger les liens</div><div class="fmt">Réessayez plus tard</div></div>';
+        console.error(e);
+      }
+    }
+
+    charger();
+  </script>
+</body>
+</html>
