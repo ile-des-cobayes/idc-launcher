@@ -4,31 +4,22 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch: # permet aussi de lancer le workflow manuellement depuis l'onglet Actions
+  workflow_dispatch:
 
 jobs:
-  publish-tauri:
+  build:
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          # macOS Universal (Intel + Apple Silicon) -> .app (updater) + .dmg (distribution)
           - platform: 'macos-latest'
             args: '--target universal-apple-darwin --bundles app,dmg'
-            uploadPlainBinary: false
-
-          # Linux -> AppImage (updater-enabled)
           - platform: 'ubuntu-22.04'
             args: '--bundles appimage'
-            uploadPlainBinary: false
-
-          # Windows -> exe brut (bug NSIS amont, pas d'updater Windows pour l'instant)
           - platform: 'windows-latest'
-            args: '--no-bundle'
-            uploadPlainBinary: true
-
+            args: '--bundles nsis'
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout du code
@@ -58,7 +49,6 @@ jobs:
       - name: Installer Rust (stable)
         uses: dtolnay/rust-toolchain@stable
         with:
-          # Cibles nécessaires pour le build universel macOS
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Cache des dépendances Rust
@@ -81,9 +71,127 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: app-v__VERSION__
-          releaseName: 'idc-launcher v__VERSION__'
+          releaseName: 'IDC Launcher v__VERSION__'
           releaseBody: 'Voir les fichiers ci-dessous pour télécharger cette version.'
           releaseDraft: true
           prerelease: false
-          uploadPlainBinary: ${{ matrix.uploadPlainBinary }}
           args: ${{ matrix.args }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout du code
+        uses: actions/checkout@v4
+
+      - name: Générer latest.json et publier la release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 << 'PYEOF'
+          import json, os, urllib.request
+
+          token = os.environ['GITHUB_TOKEN']
+          repo = os.environ['GITHUB_REPOSITORY']
+
+          def api(url, method='GET', data=None, headers=None):
+              req = urllib.request.Request(url, method=method)
+              req.add_header('Authorization', f'Bearer {token}')
+              req.add_header('Accept', 'application/vnd.github+json')
+              if data is not None:
+                  req.add_header('Content-Type', 'application/json')
+                  data = json.dumps(data).encode()
+              if headers:
+                  for k, v in headers.items():
+                      req.add_header(k, v)
+              with urllib.request.urlopen(req) if data is None else urllib.request.urlopen(req, data) as r:
+                  return json.loads(r.read())
+
+          # 1. Trouver la release draft app-v* la plus récente
+          releases = api(f'https://api.github.com/repos/{repo}/releases?per_page=10')
+          draft = next((r for r in releases if r['draft'] and r['tag_name'].startswith('app-v')), None)
+          if not draft:
+              print('Aucune release draft trouvée')
+              exit(1)
+
+          rid = draft['id']
+          tag = draft['tag_name']
+          version = tag.replace('app-v', '')
+          print(f'Release draft: {tag} (ID {rid}), version {version}')
+
+          # 2. Lister les assets
+          assets = api(f'https://api.github.com/repos/{repo}/releases/{rid}/assets?per_page=100')
+          names = [a['name'] for a in assets]
+          print(f'Assets: {names}')
+
+          # 3. Télécharger les .sig via l'API
+          sigs = {}
+          for a in assets:
+              if a['name'].endswith('.sig'):
+                  req = urllib.request.Request(a['url'])
+                  req.add_header('Authorization', f'Bearer {token}')
+                  req.add_header('Accept', 'application/octet-stream')
+                  with urllib.request.urlopen(req) as r:
+                      sigs[a['name']] = r.read().decode().strip()
+                  print(f"  sig: {a['name']}")
+
+          # 4. Construire les URLs des artifacts (nom nettoyé comme sur GitHub)
+          base = f'https://github.com/{repo}/releases/download/{tag}/'
+
+          def find_asset(*keywords):
+              for n in names:
+                  if all(k in n for k in keywords) and not n.endswith('.sig'):
+                      return n
+              return None
+
+          platforms = {}
+
+          # macOS updater : .app.tar.gz
+          mac_file = find_asset('.app.tar.gz')
+          mac_sig_name = (mac_file + '.sig') if mac_file else None
+          if mac_file and mac_sig_name in sigs:
+              platforms['darwin-universal'] = {'signature': sigs[mac_sig_name], 'url': base + mac_file}
+              platforms['darwin-aarch64'] = {'signature': sigs[mac_sig_name], 'url': base + mac_file}
+              print(f'  macOS: {mac_file}')
+
+          # Linux updater : .AppImage
+          linux_file = find_asset('.AppImage')
+          linux_sig_name = (linux_file + '.sig') if linux_file else None
+          if linux_file and linux_sig_name in sigs:
+              platforms['linux-x86_64'] = {'signature': sigs[linux_sig_name], 'url': base + linux_file}
+              print(f'  Linux: {linux_file}')
+
+          # Windows updater : setup.exe NSIS
+          win_file = find_asset('setup.exe') or find_asset('.exe')
+          win_sig_name = (win_file + '.sig') if win_file else None
+          if win_file and win_sig_name in sigs:
+              platforms['windows-x86_64'] = {'signature': sigs[win_sig_name], 'url': base + win_file}
+              print(f'  Windows: {win_file}')
+
+          latest = {
+              'version': version,
+              'notes': f'IDC Launcher v{version}',
+              'pub_date': '2026-12-24T00:00:00Z',
+              'platforms': platforms
+          }
+
+          with open('latest.json', 'w') as f:
+              json.dump(latest, f, indent=2)
+          print(json.dumps(latest, indent=2))
+
+          # 5. Uploader latest.json sur la release
+          req = urllib.request.Request(
+              f'https://uploads.github.com/repos/{repo}/releases/{rid}/assets?name=latest.json',
+              method='POST', data=open('latest.json', 'rb').read())
+          req.add_header('Authorization', f'Bearer {token}')
+          req.add_header('Content-Type', 'application/json')
+          with urllib.request.urlopen(req) as r:
+              print(f'latest.json uploadé: {r.status}')
+
+          # 6. Publier la release
+          api(f'https://api.github.com/repos/{repo}/releases/{rid}', method='PATCH',
+              data={'draft': False, 'prerelease': False})
+          print(f'Release publiée: https://github.com/{repo}/releases/tag/{tag}')
+          PYEOF
